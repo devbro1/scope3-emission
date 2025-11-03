@@ -105,6 +105,7 @@ class Client {
     )
 
     try {
+      
       const response = await this.httpClient.post<MeasureResponse>(
         '/measure',
         jsonData,

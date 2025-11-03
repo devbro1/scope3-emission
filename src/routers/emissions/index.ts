@@ -1,70 +1,13 @@
 import { Router } from 'express'
-import { z } from 'zod'
-import { readFileSync } from 'fs'
-import { join } from 'path'
 import MeasureAPI from '@/services/measure/api'
 import { validateQuery } from '@/middlewares'
+import { queryParamsSchemaDay, queryParamsSchemaMonth, queryParamsSchemaWeek } from './validations'
 
-// Load valid domains from VALID_DOMAINS.txt file
-const validDomainsPath = join(process.cwd(), 'VALID_DOMAINS.txt')
-const validDomainsContent = readFileSync(validDomainsPath, 'utf-8')
-const VALID_DOMAINS = validDomainsContent
-  .split('\n')
-  .map((domain) => domain.trim())
-  .filter(Boolean)
 
-// Zod validation schema for query parameters
-const queryParamsSchema = z.object({
-  domain: z
-    .string()
-    .min(1, 'Domain is required')
-    .refine(
-      (domain) => VALID_DOMAINS.includes(domain),
-      { message: 'Domain is not in the list of valid domains' }
-    ),
-  date: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be in YYYY-MM-DD format in the past')
-    .refine(
-      (dateStr) => {
-        const date = new Date(dateStr)
-        if (!isNaN(date.getTime())) {
-          return false;
-        }
-
-        return date > new Date();
-      },
-      { message: 'Date must be a valid date' }
-    ),
-})
-
-const queryParamsSchemaMonth = z.object({
-  domain: z
-    .string()
-    .min(1, 'Domain is required')
-    .refine(
-      (domain) => VALID_DOMAINS.includes(domain),
-      { message: 'Domain is not in the list of valid domains' }
-    ),
-  date: z
-    .string()
-    .regex(/^\d{4}-\d{2}$/, 'Date must be in YYYY-MM format in the past')
-    .refine(
-      (dateStr) => {
-        const date = new Date(dateStr + '-1')
-        if (!isNaN(date.getTime())) {
-          return false;
-        }
-
-        return date > new Date();
-      },
-      { message: 'Date must be a valid date' }
-    ),
-})
 
 const router = Router({ mergeParams: true, strict: true })
 
-router.get('/day', validateQuery(queryParamsSchema), async (req, res) => {
+router.get('/day', validateQuery(queryParamsSchemaDay), async (req, res) => {
   const { domain, date } = req.query as {
     domain: string
     date: string
@@ -90,6 +33,7 @@ type multidayEmission = {
     totalEmissions: number,
     high: { value: number, date: string },
     low: { value: number, date: string },
+    average: number,
 };
 
 async function getEmissionsByDates(domain: string, date: string, count: number): Promise<multidayEmission> { 
@@ -99,18 +43,23 @@ async function getEmissionsByDates(domain: string, date: string, count: number):
       totalEmissions: 0,
       high: { value: Number.MIN_VALUE, date: '' },
       low: { value: Number.MAX_VALUE, date: '' },
+      average: 0,
   };
 
   let responses: any[] = [];
   for(let i = 0; i < count; i++) {
     let d = new Date(date);
-    d.setDate(d.getDate() + i);
+    d.setTime(d.getTime() + i * 24 * 60 * 60 * 1000);
     let date_str = d.toISOString().split('T')[0] || '';
-    responses.push(MeasureAPI.measure([domain], date_str));
+    responses.push(MeasureAPI.measure([domain], date_str).catch(() => undefined))
   }
   
   let resolvedResponses = await Promise.all(responses);
   for(let i = 0; i < resolvedResponses.length; i++) {
+    //skipped bad values
+    if(!resolvedResponses[i]) {
+      continue;
+    }
     rc.dates.push(resolvedResponses[i].date);
     rc.totalEmissions += resolvedResponses[i].totalEmissions;
     
@@ -126,10 +75,14 @@ async function getEmissionsByDates(domain: string, date: string, count: number):
       rc.low.date = resolvedResponses[i].date;
     }
   }
+
+  rc.average = rc.totalEmissions / rc.dates.length || 0;
+
+  return rc;
 }
 
-router.get('/week', validateQuery(queryParamsSchema), async (req, res) => {
-  const { domain, date } = req.params as { domain: string; date: string };
+router.get('/week', validateQuery(queryParamsSchemaWeek), async (req, res) => {
+  const { domain, date } = req.query as { domain: string; date: string };
 
   let rc: multidayEmission = await getEmissionsByDates(domain, date, 7);
 
@@ -137,12 +90,25 @@ router.get('/week', validateQuery(queryParamsSchema), async (req, res) => {
 })
 
 router.get('/month', validateQuery(queryParamsSchemaMonth), async (req, res) => {
-  const { domain, date: month } = req.params as {
+  const { domain, date: month } = req.query as {
     domain: string
     date: string
   }
 
-  let rc: multidayEmission = await getEmissionsByDates(domain, month + '-01', 31);
+  // account for leap years and different month lengths meow
+  let d = new Date(month + '-01');
+  let d2 = new Date(d.getFullYear(), d.getMonth() + 1, 0);
+  let daysInMonth = (d2.getTime() - d.getTime()) / (1000 * 60 * 60 * 24) + 1;
+
+  let result = await getEmissionsByDates(domain, month + '-01', daysInMonth);
+  let rc = {
+    domain: result.domain,
+    totalEmissions: result.totalEmissions,
+    month,
+    high: result.high,
+    low: result.low,
+    average: result.average,
+  };
   res.json(rc);
 })
 

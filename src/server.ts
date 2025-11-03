@@ -3,6 +3,7 @@ import cors from 'cors'
 import pinoHttp from 'pino-http'
 import { logger } from '@/logger'
 import emissionsRouter from '@/routers/emissions'
+import { Axios, AxiosError } from 'axios'
 
 const app = express();
 
@@ -32,5 +33,22 @@ app.get('/hello', (req, res) => {
 })
 
 app.use('/emissions', emissionsRouter)
+
+app.use((error, req, res, next) => {
+  logger.error(error.stack);
+
+  if(error instanceof AxiosError) {
+    res.status(error.response?.status || 500).json({
+      success: false,
+      message: error.message || 'Could not access external services',
+    });
+    return;
+  }
+
+  res.status(500).json({
+    success: false,
+    message: error.message || 'Internal Server Error',
+  });
+});
 
 export { app };

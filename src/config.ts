@@ -12,7 +12,7 @@ export class Config {
     }
     this._apiKey = apiKey
 
-    const logLevel = (process.env.LOG_LEVEL || 'info').toLowerCase() as LogLevel
+    const logLevel = ((process.env.NODE_ENV === 'test') ? 'fatal' : (process.env.LOG_LEVEL || 'info').toLowerCase()) as LogLevel;
     const validLevels: LogLevel[] = ['debug', 'info', 'warn', 'error', 'fatal']
 
     if (!validLevels.includes(logLevel)) {
