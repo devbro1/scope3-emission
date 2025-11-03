@@ -1,19 +1,74 @@
 import { Router } from 'express'
-
+import { z } from 'zod'
+import { readFileSync } from 'fs'
+import { join } from 'path'
 import MeasureAPI from '@/services/measure/api'
+import { validateQuery } from '@/middlewares'
+
+// Load valid domains from VALID_DOMAINS.txt file
+const validDomainsPath = join(process.cwd(), 'VALID_DOMAINS.txt')
+const validDomainsContent = readFileSync(validDomainsPath, 'utf-8')
+const VALID_DOMAINS = validDomainsContent
+  .split('\n')
+  .map((domain) => domain.trim())
+  .filter(Boolean)
+
+// Zod validation schema for query parameters
+const queryParamsSchema = z.object({
+  domain: z
+    .string()
+    .min(1, 'Domain is required')
+    .refine(
+      (domain) => VALID_DOMAINS.includes(domain),
+      { message: 'Domain is not in the list of valid domains' }
+    ),
+  date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be in YYYY-MM-DD format in the past')
+    .refine(
+      (dateStr) => {
+        const date = new Date(dateStr)
+        if (!isNaN(date.getTime())) {
+          return false;
+        }
+
+        return date > new Date();
+      },
+      { message: 'Date must be a valid date' }
+    ),
+})
+
+const queryParamsSchemaMonth = z.object({
+  domain: z
+    .string()
+    .min(1, 'Domain is required')
+    .refine(
+      (domain) => VALID_DOMAINS.includes(domain),
+      { message: 'Domain is not in the list of valid domains' }
+    ),
+  date: z
+    .string()
+    .regex(/^\d{4}-\d{2}$/, 'Date must be in YYYY-MM format in the past')
+    .refine(
+      (dateStr) => {
+        const date = new Date(dateStr + '-1')
+        if (!isNaN(date.getTime())) {
+          return false;
+        }
+
+        return date > new Date();
+      },
+      { message: 'Date must be a valid date' }
+    ),
+})
 
 const router = Router({ mergeParams: true, strict: true })
 
-router.get('/day', async (req, res) => {
+router.get('/day', validateQuery(queryParamsSchema), async (req, res) => {
   const { domain, date } = req.query as {
     domain: string
     date: string
   }
-
-  console.log('domain', domain)
-  console.log('date', date)
-
-  // TODO: We need to validate the input parameters
 
   try {
     const response = await MeasureAPI.measure([domain], date)
@@ -29,21 +84,33 @@ router.get('/day', async (req, res) => {
   }
 })
 
-router.get('/week', async (req, res) => {
-  const { domain, date } = req.params as { domain: string; date: string }
+function getEmissionsByDates(domain: string, date: string, count: number) {
+  // ????
+}
 
-  // TODO - Implement the logic to sum `totalEmissions` for the given domain's emissions for the week
-  // the date is the start of the week
-  res.json({
+router.get('/week', validateQuery(queryParamsSchema), async (req, res) => {
+  const { domain, date } = req.params as { domain: string; date: string };
+  let rc = {
     domain,
     dates: [],
     totalEmissions: 0,
     high: { value: 0, date: '' },
     low: { value: 0, date: '' },
-  })
+  };
+
+  for(let i = 0; i < 7; i++) {
+    let d = new Date(date);
+    d.setDate(d.getDate() + i);
+    let date_str = d.toISOString().split('T')[0] || '';
+    const response = await MeasureAPI.measure([domain], date_str);
+
+    // do math here meow
+  }
+
+  res.json(rc)
 })
 
-router.get('/month', async (req, res) => {
+router.get('/month', validateQuery(queryParamsSchemaMonth), async (req, res) => {
   const { domain, date: month } = req.params as {
     domain: string
     date: string

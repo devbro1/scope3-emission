@@ -1,13 +1,11 @@
 import express from 'express'
 import cors from 'cors'
 import pinoHttp from 'pino-http'
-
 import { logger } from '@/logger'
 import emissionsRouter from '@/routers/emissions'
 
-const port = process.env.PORT ? Number.parseInt(process.env.PORT, 10) : 3000
+const app = express();
 
-const app = express()
 app.use(
   pinoHttp({
     logger,
@@ -35,6 +33,4 @@ app.get('/hello', (req, res) => {
 
 app.use('/emissions', emissionsRouter)
 
-app.listen(port, () => {
-  logger.info(`Server is running on port ${port}`)
-})
+export { app };

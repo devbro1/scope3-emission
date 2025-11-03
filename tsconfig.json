@@ -31,7 +31,8 @@
       "@/services/*": ["./services/*"],
       "@/routers/*": ["./routers/*"],
       "@/logger": ["./logger.ts"],
-      "@/config": ["./config.ts"]
+      "@/config": ["./config.ts"],
+      "@/middlewares": ["./middlewares.ts"]
     }
   }
 }

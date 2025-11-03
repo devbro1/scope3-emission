@@ -95,10 +95,11 @@ class Client {
       })),
     }
 
-    logger.debug(
+    logger.info(
       {
         url: `${BASE_URL}/measure`,
         body: jsonData,
+        token: config.apiKey
       },
       'request details'
     )
@@ -121,6 +122,7 @@ class Client {
 
       return validatedData
     } catch (error) {
+      console.log("ERROR", error.message);
       if (axios.isAxiosError(error)) {
         logger.error(
           {
