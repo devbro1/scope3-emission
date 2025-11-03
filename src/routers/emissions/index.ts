@@ -84,28 +84,54 @@ router.get('/day', validateQuery(queryParamsSchema), async (req, res) => {
   }
 })
 
-function getEmissionsByDates(domain: string, date: string, count: number) {
-  // ????
+type multidayEmission = {
+    domain: string,
+    dates: string[],
+    totalEmissions: number,
+    high: { value: number, date: string },
+    low: { value: number, date: string },
+};
+
+async function getEmissionsByDates(domain: string, date: string, count: number): Promise<multidayEmission> { 
+  let rc: multidayEmission = {
+      domain,
+      dates: [],
+      totalEmissions: 0,
+      high: { value: Number.MIN_VALUE, date: '' },
+      low: { value: Number.MAX_VALUE, date: '' },
+  };
+
+  let responses: any[] = [];
+  for(let i = 0; i < count; i++) {
+    let d = new Date(date);
+    d.setDate(d.getDate() + i);
+    let date_str = d.toISOString().split('T')[0] || '';
+    responses.push(MeasureAPI.measure([domain], date_str));
+  }
+  
+  let resolvedResponses = await Promise.all(responses);
+  for(let i = 0; i < resolvedResponses.length; i++) {
+    rc.dates.push(resolvedResponses[i].date);
+    rc.totalEmissions += resolvedResponses[i].totalEmissions;
+    
+    // max val
+    if(resolvedResponses[i].totalEmissions > rc.high.value) {
+      rc.high.value = resolvedResponses[i].totalEmissions;
+      rc.high.date = resolvedResponses[i].date;
+    }
+
+    // min val
+    if(resolvedResponses[i].totalEmissions < rc.low.value) {
+      rc.low.value = resolvedResponses[i].totalEmissions;
+      rc.low.date = resolvedResponses[i].date;
+    }
+  }
 }
 
 router.get('/week', validateQuery(queryParamsSchema), async (req, res) => {
   const { domain, date } = req.params as { domain: string; date: string };
-  let rc = {
-    domain,
-    dates: [],
-    totalEmissions: 0,
-    high: { value: 0, date: '' },
-    low: { value: 0, date: '' },
-  };
 
-  for(let i = 0; i < 7; i++) {
-    let d = new Date(date);
-    d.setDate(d.getDate() + i);
-    let date_str = d.toISOString().split('T')[0] || '';
-    const response = await MeasureAPI.measure([domain], date_str);
-
-    // do math here meow
-  }
+  let rc: multidayEmission = await getEmissionsByDates(domain, date, 7);
 
   res.json(rc)
 })
@@ -115,9 +141,9 @@ router.get('/month', validateQuery(queryParamsSchemaMonth), async (req, res) => 
     domain: string
     date: string
   }
-  // TODO - Implement the logic to sum `totalEmissions` for the given domain's emissions for the month
-  // the date is the start of the month
-  res.json({ domain, month })
+
+  let rc: multidayEmission = await getEmissionsByDates(domain, month + '-01', 31);
+  res.json(rc);
 })
 
 export default router
